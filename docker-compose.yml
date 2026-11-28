@@ -1,0 +1,10 @@
+services:
+  streetglow:
+    build: ./server
+    image: streetglow-server
+    ports:
+      - "3000:3000"
+    environment:
+      LAMPS: 8     # number of street lamps
+      SPEED: 12    # simulated minutes per real second (1 day = 2 min)
+    restart: unless-stopped
