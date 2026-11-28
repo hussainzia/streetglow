@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>StreetGlow · live street</title>
+<style>
+  :root { --ink:#e8edf5; --muted:#93a1b5; --panel:#0f172acc; --glow:#ffd24d; --line:#ffffff1a; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.45 system-ui, -apple-system, Segoe UI, Roboto, sans-serif; color:var(--ink); background:#050913; }
+  #sky { position:fixed; inset:0; transition: background 0.8s linear; }
+  #stars { position:fixed; inset:0; pointer-events:none; transition: opacity 0.8s; }
+  main { position:relative; max-width:1100px; margin:0 auto; padding:24px 20px 40px; }
+  header { display:flex; align-items:baseline; justify-content:space-between; gap:16px; flex-wrap:wrap; }
+  h1 { margin:0; font-size:26px; letter-spacing:.5px; }
+  h1 span { color:var(--glow); }
+  .conn { font-size:13px; color:var(--muted); }
+  .conn.ok::before { content:"● "; color:#4ade80; } .conn.bad::before { content:"● "; color:#f87171; }
+  .stats { display:grid; grid-template-columns:repeat(4, minmax(0,1fr)); gap:12px; margin:18px 0; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:12px 14px; backdrop-filter: blur(6px); }
+  .card b { display:block; font-size:24px; font-variant-numeric: tabular-nums; }
+  .card small { color:var(--muted); }
+  #street { position:relative; height:300px; margin:8px 0 18px; }
+  #road { position:absolute; left:0; right:0; bottom:0; height:64px; background:#1f2430; border-top:3px solid #3a4150; border-radius:10px; }
+  #road::after { content:""; position:absolute; left:2%; right:2%; top:28px; border-top:4px dashed #e5e7eb55; }
+  #lamps { position:absolute; inset:0 0 64px 0; display:flex; justify-content:space-around; align-items:flex-end; }
+  .lamp { position:relative; width:72px; height:220px; cursor:pointer; background:none; border:0; padding:0; color:inherit; }
+  .lamp .pole { position:absolute; left:34px; bottom:0; width:6px; height:190px; background:linear-gradient(90deg,#4b5563,#9ca3af,#4b5563); border-radius:3px; }
+  .lamp .arm { position:absolute; left:34px; top:28px; width:30px; height:5px; background:#9ca3af; border-radius:3px; }
+  .lamp .head { position:absolute; left:48px; top:30px; width:26px; height:12px; background:#374151; border-radius:0 0 13px 13px; }
+  .lamp .bulb { position:absolute; left:53px; top:38px; width:16px; height:8px; border-radius:0 0 8px 8px; background:var(--glow); opacity:.15; transition:opacity .4s, box-shadow .4s; }
+  .lamp .cone { position:absolute; left:-10px; top:44px; width:140px; height:240px; pointer-events:none;
+     background:radial-gradient(ellipse at 50% 0%, #ffd24d66, #ffd24d00 70%); clip-path:polygon(45% 0, 55% 0, 100% 100%, 0 100%); opacity:0; transition:opacity .4s; }
+  .lamp .tag { position:absolute; left:0; right:0; bottom:-58px; text-align:center; font-size:11px; color:#cbd5e1; }
+  .lamp .mode { display:inline-block; margin-top:2px; padding:0 6px; border-radius:8px; font-size:10px; background:#334155; }
+  .lamp .mode.on { background:#ca8a04; color:#111; } .lamp .mode.off { background:#7f1d1d; }
+  .lamp.sel .pole { box-shadow:0 0 0 2px #60a5fa; }
+  .grid2 { display:grid; grid-template-columns: 1.2fr 1fr; gap:14px; margin-top:70px; }
+  table { width:100%; border-collapse:collapse; font-variant-numeric: tabular-nums; }
+  td { padding:4px 0; border-bottom:1px solid var(--line); } td:last-child { text-align:right; }
+  .controls { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-top:10px; }
+  button.btn { background:#1e293b; color:var(--ink); border:1px solid #334155; border-radius:9px; padding:6px 10px; cursor:pointer; }
+  button.btn:hover { background:#273449; }
+  input[type=range] { width:160px; }
+  #log { list-style:none; margin:0; padding:0; max-height:220px; overflow:auto; font-size:13px; }
+  #log li { padding:3px 0; border-bottom:1px solid var(--line); } #log time { color:var(--muted); margin-right:8px; }
+  h2 { font-size:15px; margin:0 0 8px; color:#cbd5e1; }
+  footer { margin-top:20px; color:var(--muted); font-size:12px; }
+  @media (max-width: 760px) { .stats { grid-template-columns:repeat(2,1fr); } .grid2 { grid-template-columns:1fr; } .lamp { width:44px; } .lamp .cone{ width:90px } }
+</style>
+</head>
+<body>
+<div id="sky"></div>
+<canvas id="stars"></canvas>
+<main>
+  <header>
+    <h1>Street<span>Glow</span></h1>
+    <div id="conn" class="conn bad">connecting…</div>
+  </header>
+
+  <section class="stats">
+    <div class="card"><small>Street time</small><b id="clock">--:--</b></div>
+    <div class="card"><small>Ambient light</small><b id="lux">–</b></div>
+    <div class="card"><small>Lamps on</small><b id="on">–</b></div>
+    <div class="card"><small>Energy saved vs always-on</small><b id="saved">–</b></div>
+  </section>
+
+  <section id="street"><div id="road"></div><div id="lamps"></div></section>
+
+  <section class="grid2">
+    <div class="card">
+      <h2 id="selTitle">Lamp circuit</h2>
+      <table id="circuit"></table>
+      <div class="controls">
+        <button class="btn" data-mode="auto">Auto (LDR)</button>
+        <button class="btn" data-mode="on">Force ON</button>
+        <button class="btn" data-mode="off">Force OFF</button>
+      </div>
+      <div class="controls">
+        <label>Speed <input id="speed" type="range" min="0" max="120" step="1"> <span id="speedVal"></span> min/s</label>
+        <button class="btn" data-jump="360">Dawn</button>
+        <button class="btn" data-jump="720">Noon</button>
+        <button class="btn" data-jump="1080">Dusk</button>
+        <button class="btn" data-jump="0">Midnight</button>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Switching log</h2>
+      <ul id="log"></ul>
+    </div>
+  </section>
+  <footer>Each lamp solves the real circuit: 12 V · R4 100 kΩ · LDR · R2 1 kΩ · 2N2222A · LED + R3 1 kΩ. Click a lamp to inspect it.</footer>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let state = null, selected = 1, ws;
+
+function connect() {
+  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+  ws = new WebSocket(`${proto}://${location.host}/ws`);
+  ws.onopen = () => { $('conn').textContent = 'live'; $('conn').className = 'conn ok'; };
+  ws.onclose = () => { $('conn').textContent = 'reconnecting…'; $('conn').className = 'conn bad'; setTimeout(connect, 1500); };
+  ws.onmessage = (e) => { const m = JSON.parse(e.data); if (m.type === 'state') render(m.data); };
+}
+const send = (msg) => ws && ws.readyState === 1 && ws.send(JSON.stringify(msg));
+
+function skyFor(minutes) {
+  const h = minutes / 60;
+  const stops = [ // hour, top, bottom
+    [0, '#020617', '#0b1330'], [5.3, '#0b1330', '#1e1b4b'], [6, '#4c1d95', '#f97316'],
+    [7, '#38bdf8', '#fde68a'], [12, '#0ea5e9', '#bae6fd'], [17, '#38bdf8', '#fdba74'],
+    [18, '#7c2d12', '#f43f5e'], [18.7, '#1e1b4b', '#312e81'], [24, '#020617', '#0b1330']];
+  let i = stops.findIndex((s) => s[0] > h); if (i <= 0) i = 1;
+  const [h0, t0, b0] = stops[i - 1], [h1, t1, b1] = stops[i];
+  const f = (h - h0) / (h1 - h0);
+  return `linear-gradient(${mix(t0, t1, f)}, ${mix(b0, b1, f)})`;
+}
+function mix(a, b, f) {
+  const pa = [1, 3, 5].map((i) => parseInt(a.slice(i, i + 2), 16));
+  const pb = [1, 3, 5].map((i) => parseInt(b.slice(i, i + 2), 16));
+  return `rgb(${pa.map((v, i) => Math.round(v + (pb[i] - v) * f)).join(',')})`;
+}
+
+function render(s) {
+  state = s;
+  $('sky').style.background = skyFor(s.time);
+  $('stars').style.opacity = s.isDay ? 0 : 1;
+  $('clock').textContent = s.clock;
+  $('lux').textContent = s.lux >= 1000 ? (s.lux / 1000).toFixed(1) + 'k lux' : s.lux.toFixed(1) + ' lux';
+  $('on').textContent = `${s.lampsOn} / ${s.lamps.length}`;
+  $('saved').textContent = s.energy.alwaysOnKWh > 0 ? s.energy.savedPct + ' %' : '–';
+  $('speed').value = s.speed; $('speedVal').textContent = s.speed;
+
+  const wrap = $('lamps');
+  if (wrap.children.length !== s.lamps.length) {
+    wrap.innerHTML = s.lamps.map((l) => `
+      <button class="lamp" data-id="${l.id}" aria-label="${l.name}">
+        <div class="cone"></div><div class="pole"></div><div class="arm"></div><div class="head"></div><div class="bulb"></div>
+        <div class="tag"><div class="name"></div><span class="mode"></span></div>
+      </button>`).join('');
+    wrap.querySelectorAll('.lamp').forEach((el) => el.onclick = () => { selected = +el.dataset.id; render(state); });
+  }
+  s.lamps.forEach((l, i) => {
+    const el = wrap.children[i];
+    el.classList.toggle('sel', l.id === selected);
+    el.querySelector('.bulb').style.opacity = 0.15 + 0.85 * l.brightness;
+    el.querySelector('.bulb').style.boxShadow = l.brightness > 0.05 ? `0 0 ${12 + 26 * l.brightness}px ${6 + 10 * l.brightness}px #ffd24daa` : 'none';
+    el.querySelector('.cone').style.opacity = l.brightness;
+    el.querySelector('.name').textContent = l.name;
+    const m = el.querySelector('.mode'); m.textContent = l.mode.toUpperCase(); m.className = 'mode ' + l.mode;
+  });
+
+  const lamp = s.lamps.find((l) => l.id === selected) || s.lamps[0];
+  $('selTitle').textContent = `${lamp.name} · lamp ${lamp.id} (${lamp.mode})`;
+  const rows = [
+    ['Light on sensor', `${lamp.sensorLux} lux`],
+    ['Shade factor', lamp.shade],
+    ['LDR resistance', lamp.ldrOhms >= 1000 ? (lamp.ldrOhms / 1000).toFixed(1) + ' kΩ' : lamp.ldrOhms + ' Ω'],
+    ['Divider node', `${lamp.vNode.toFixed(3)} V`],
+    ['Base current', `${lamp.baseCurrentUa} µA`],
+    ['LED current (sensor)', `${lamp.currentMa} mA ${lamp.saturated ? '· saturated' : ''}`],
+    ['Lamp output', `${Math.round(lamp.brightness * 100)} %`],
+  ];
+  $('circuit').innerHTML = rows.map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join('');
+  $('log').innerHTML = s.events.map((e) => `<li><time>${e.at}</time>${escapeHtml(e.message)}</li>`).join('') || '<li>Waiting for the light to change…</li>';
+}
+const escapeHtml = (t) => t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+document.querySelectorAll('[data-mode]').forEach((b) => b.onclick = () => send({ type: 'setMode', id: selected, mode: b.dataset.mode }));
+document.querySelectorAll('[data-jump]').forEach((b) => b.onclick = () => send({ type: 'setClock', time: +b.dataset.jump }));
+$('speed').oninput = (e) => { $('speedVal').textContent = e.target.value; send({ type: 'setClock', speed: +e.target.value }); };
+
+// Stars
+const c = $('stars'), ctx = c.getContext('2d');
+function stars() {
+  c.width = innerWidth; c.height = innerHeight;
+  ctx.fillStyle = '#fff';
+  for (let i = 0; i < 140; i++) { ctx.globalAlpha = Math.random() * 0.8 + 0.2; ctx.fillRect(Math.random() * c.width, Math.random() * c.height * 0.6, 1.5, 1.5); }
+}
+addEventListener('resize', stars); stars();
+connect();
+</script>
+</body>
+</html>
